@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="CUBE BAG">
+  <title>CUBE BAG</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0d13;
+      color: #e8ecf5; font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+    #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; background: #0b0d13; }
+    .cover { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; background: rgba(11, 13, 19, 0.96); z-index: 10; padding: 24px; box-sizing: border-box; }
+    h1 { font-size: 28px; margin: 0 0 12px; letter-spacing: 0.05em; }
+    p { margin: 6px 0; font-size: 15px; line-height: 1.6; color: #b8bfd0; }
+    #start-button { margin-top: 18px; font-size: 22px; padding: 16px 40px; border: 0; border-radius: 14px;
+      background: #f28c2e; color: #fff; font-weight: bold; }
+    #start-button:disabled { background: #4a4f60; color: #9aa0b0; }
+    #bar { width: 60vw; max-width: 360px; height: 8px; background: #2a2e3a; border-radius: 4px; margin-top: 16px; overflow: hidden; }
+    #bar-fill { width: 0%; height: 100%; background: #f2c14e; transition: width 0.2s; }
+    #rotate { display: none; z-index: 20; }
+    @media (orientation: portrait) { #rotate { display: flex; } }
+    #error { color: #ff8a80; }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+
+  <div id="start" class="cover">
+    <h1>CUBE BAG</h1>
+    <p>スマホを<b>傾けて狙い</b>、<b>振ると</b>ブロックが動きます。</p>
+    <p>はじめに「傾きの使用」を聞かれたら「許可」を押してください。</p>
+    <div id="bar"><div id="bar-fill"></div></div>
+    <p id="status">読み込み中…</p>
+    <button id="start-button" disabled>タップしてはじめる</button>
+    <p id="error"></p>
+  </div>
+
+  <div id="rotate" class="cover">
+    <h1>横向きにしてください</h1>
+    <p>このゲームは横向きで遊びます。<br>画面の回転のロックがかかっていたら外してください。</p>
+  </div>
+
+  <script>
+    // ---- 傾き（TiltSensor.jslib と同じ仕組み。許可はタップの中でしか取れないので、ここで取る）
+    (function () {
+      if (window.__tilt) return;
+      var S = window.__tilt = { status: 0, x: 0, y: 0, z: 0, jerk: 0, n: 0, px: 0, py: 0, pz: 0, has: false };
+      function angle() {
+        if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+        return window.orientation || 0;
+      }
+      function onMotion(e) {
+        var g = e.accelerationIncludingGravity;
+        if (!g || g.x === null || g.y === null || g.z === null) return;
+        var dx = g.x / 9.81, dy = g.y / 9.81, dz = g.z / 9.81;
+        var a = angle() * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+        var sx = dx * c - dy * s, sy = dx * s + dy * c;
+        if (S.has) {
+          var jx = sx - S.px, jy = sy - S.py, jz = dz - S.pz;
+          var j = Math.sqrt(jx * jx + jy * jy + jz * jz);
+          if (j > S.jerk) S.jerk = j;
+        }
+        S.px = sx; S.py = sy; S.pz = dz; S.has = true;
+        S.x = sx; S.y = sy; S.z = dz; S.n++;
+      }
+      function start() {
+        if (S.listening) return;
+        S.listening = true;
+        window.addEventListener('devicemotion', onMotion);
+        S.status = 2;
+      }
+      window.__tiltStart = function () {
+        if (typeof DeviceMotionEvent === 'undefined') { S.status = 4; return; }
+        if (typeof DeviceMotionEvent.requestPermission === 'function') {
+          S.status = 1;
+          DeviceMotionEvent.requestPermission().then(function (r) {
+            if (r === 'granted') start(); else S.status = 3;
+          }).catch(function () { S.status = 3; });
+        } else start();
+      };
+      S.armOnce = function () {
+        var once = function () {
+          document.removeEventListener('touchend', once, true);
+          document.removeEventListener('click', once, true);
+          window.__tiltStart();
+        };
+        document.addEventListener('touchend', once, true);
+        document.addEventListener('click', once, true);
+      };
+    })();
+
+    // ---- Unity の読み込み
+    var canvas = document.querySelector('#unity-canvas');
+    var buildUrl = 'Build';
+    var config = {
+      arguments: [],
+      dataUrl: buildUrl + '/Web.data.unityweb',
+      frameworkUrl: buildUrl + '/Web.framework.js.unityweb',
+      codeUrl: buildUrl + '/Web.wasm.unityweb',
+      streamingAssetsUrl: 'StreamingAssets',
+      companyName: "Pit3D",
+      productName: "CUBE BAG",
+      productVersion: "1.0",
+      matchWebGLToCanvasSize: true,
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    };
+
+    var fill = document.querySelector('#bar-fill');
+    var statusText = document.querySelector('#status');
+    var button = document.querySelector('#start-button');
+    var cover = document.querySelector('#start');
+    var loaded = false;
+
+    button.addEventListener('click', function () {
+      window.__tiltStart();          // iPhone はここで許可の画面が出る
+      cover.style.display = 'none';
+      canvas.focus();
+    });
+
+    var script = document.createElement('script');
+    script.src = buildUrl + '/Web.loader.js';
+    script.onload = function () {
+      createUnityInstance(canvas, config, function (p) {
+        fill.style.width = Math.round(p * 100) + '%';
+      }).then(function () {
+        loaded = true;
+        statusText.textContent = '準備ができました';
+        button.disabled = false;
+      }).catch(function (message) {
+        document.querySelector('#error').textContent = '起動できませんでした: ' + message;
+      });
+    };
+    document.body.appendChild(script);
+
+    // ピンチやダブルタップでページが拡大しないように
+    document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+    document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+  </script>
+</body>
+</html>
